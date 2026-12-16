@@ -5,9 +5,10 @@
 import pandas as pd
 import time, json
 from schemas import DischargeExtraction
-from llm import call_with_retry
+from llm import get_llm
 from pydantic import ValidationError
 from pathlib import Path 
+
 
 def run_extraction(prompt_ver, model_name, split="dev", skip_existing=False, note_ids=None):
     ROOT = Path(__file__).resolve().parent.parent
@@ -25,6 +26,8 @@ def run_extraction(prompt_ver, model_name, split="dev", skip_existing=False, not
     prompt_template = (ROOT / "prompts" / f"extract_{prompt_ver}.txt").read_text()
     system_prompt = prompt_template.replace("{schema}", schema_text)
 
+    structured_llm = get_llm(model_name).with_structured_output(DischargeExtraction)
+
     passes = 0
     fail_records = []
     skipped = 0
@@ -39,12 +42,7 @@ def run_extraction(prompt_ver, model_name, split="dev", skip_existing=False, not
             continue 
         else:
             try:
-                completion = call_with_retry([
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": note}
-                    ], model_name, json_mode=True)
-                extraction = completion.choices[0].message.content
-                validated = DischargeExtraction.model_validate_json(extraction)
+                validated = structured_llm.invoke([("system", system_prompt), ("user", note)])
                 print(f"[extract] note_{note_id}: PASS - saved to {out_dir.name}/note_{note_id}.json")
                 passes += 1
                 with open(out_file_path, "w", encoding="utf-8") as f:
