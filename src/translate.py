@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from pathlib import Path
 import time, json, re, textstat, unicodedata
 from schemas import DischargeExtraction
-from llm import call_with_retry
+from llm import get_llm
 from med_table import render_med_table
 
 NOTE_FILE = re.compile(r"^note_(\d+)\.json$")
@@ -124,6 +124,7 @@ def run_translation(extract_ver, translate_ver, model_name, split="dev", skip_ex
     note_files = sorted(f.name for f in notes_path.iterdir() if f.is_file() and NOTE_FILE.match(f.name))
 
     prompt = (ROOT / "prompts" / f"translate_{translate_ver}.txt").read_text()
+    llm = get_llm(model_name)
 
     passes = 0
     fail_records = []
@@ -159,11 +160,7 @@ MEDICATION LIST (copy doses exactly):
 {json.dumps([med.model_dump() for med in summary.medications])}"""
 
                 # call the API to process the user message
-                completion = call_with_retry([
-                        {"role": "system", "content": prompt},
-                        {"role": "user", "content": user_msg}
-                    ], model_name)
-                patient_text = completion.choices[0].message.content
+                patient_text = llm.invoke([("system", prompt), ("user", user_msg)]).content
 
                 # v4+: verify citations, keep the raw output for auditing, then strip citations
                 # so every check below runs on the clean narrative only
